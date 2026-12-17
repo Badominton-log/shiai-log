@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>試合ログ</title>
+<meta name="claude:search" content="バドミントンなどの試合動画を端末内で再生し、コート図の線の交点を選んで動画上の同じ位置をタップするとコートを登録でき、シャトルの落下位置をタップで記録するアプリ。全面でも半面でも使え、コート図を直接タップして記録したり、点をドラッグして微調整したりもできる。1点ごとに得点者とメモを残せ、CSVで書き出せる。試合分析ノートに近い。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f2f4f1;--panel:#fff;--ink:#17231d;--mute:#5d6b63;--line:#d5dbd6;--accent:#1d6b4e;--onaccent:#fff;--me:#2468d8;--opp:#d9482b;--court:#1d6b4e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111815;--panel:#1b2520;--ink:#e8efea;--mute:#9baba2;--line:#2f3d36;--accent:#4cc08f;--onaccent:#07150e;--me:#6aa2ff;--opp:#ff7a5c;--court:#164c38}}
+:root[data-theme="dark"]{--bg:#111815;--panel:#1b2520;--ink:#e8efea;--mute:#9baba2;--line:#2f3d36;--accent:#4cc08f;--onaccent:#07150e;--me:#6aa2ff;--opp:#ff7a5c;--court:#164c38}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif}
+main{max-width:920px;margin:0 auto;padding:12px}
+h1{font-size:20px;margin:4px 0 10px}
+h2{font-size:15px;margin:0 0 8px}
+button,select,input,.file{font:inherit;color:inherit}
+button,.file{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.main,.file.main{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
+button:focus-visible,input:focus-visible,select:focus-visible,.file:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.file{display:inline-block}.file input{position:absolute;opacity:0;width:1px;height:1px}
+.grid{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:820px){.grid{grid-template-columns:1fr 320px}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+#stage{position:relative;background:#000;border-radius:6px;overflow:hidden;min-height:140px}
+#v{display:block;width:100%;height:auto}
+#ov{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+#msg{margin:8px 0;font-weight:600}
+#warn{color:var(--opp);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+#seek{flex:1;min-width:140px}
+#time{font-variant-numeric:tabular-nums;color:var(--mute)}
+select{padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.cwrap{overflow:auto;max-height:75vh;border-radius:6px}
+#court{width:100%;max-height:520px;height:auto;display:block}
+.cwrap.zoom #court{width:220%;max-height:none}
+ol{list-style:none;margin:0;padding:0}
+li{border-top:1px solid var(--line);padding:8px 0;display:grid;grid-template-columns:auto 1fr;gap:6px;align-items:center}
+li .t{font-variant-numeric:tabular-nums;font-weight:700}
+li .w button{min-height:34px;padding:4px 10px}
+li .w button.on.me{background:var(--me);color:#fff;border-color:var(--me)}
+li .w button.on.opp{background:var(--opp);color:#fff;border-color:var(--opp)}
+li input{grid-column:1/-1;width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+.empty{color:var(--mute)}
+textarea{width:100%;height:140px;margin-top:8px;font:12px/1.4 ui-monospace,Consolas,monospace;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>試合ログ</h1>
+<label class="file main">動画を選ぶ<input type="file" id="file" accept="video/*"></label>
+<div class="grid" style="margin-top:12px">
+ <div>
+  <div class="panel">
+   <div id="stage"><video id="v" playsinline preload="metadata"></video><canvas id="ov"></canvas></div>
+   <div id="msg">動画を選んでください。</div>
+   <div class="row"><button id="play">再生</button><input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="再生位置"><span id="time">0:00.0</span></div>
+   <div class="row">
+    <button data-s="-5">-5秒</button><button data-s="-1">-1秒</button><button data-s="-0.0334">-1コマ</button><button data-s="0.0334">+1コマ</button><button data-s="1">+1秒</button><button data-s="5">+5秒</button>
+    <select id="rate" aria-label="再生速度"><option value="0.25">0.25倍</option><option value="0.5">0.5倍</option><option value="1" selected>1倍</option><option value="2">2倍</option></select>
+   </div>
+  </div>
+  <div class="panel" style="margin-top:12px">
+   <h2>1点ごとの記録</h2>
+   <ol id="list"></ol>
+   <div class="row"><button id="exp">CSVを表示</button></div>
+   <textarea id="csv" hidden readonly aria-label="CSV"></textarea>
+  </div>
+ </div>
+ <div class="panel">
+  <h2>コート図</h2>
+  <div class="row"><select id="half" aria-label="登録する範囲"><option value="full">コート全面</option><option value="near">手前の半面</option><option value="far">奥の半面</option></select><button id="edit">コート登録を編集</button></div>
+  <div class="row"><button id="undo">最後の点を取り消す</button><button id="clr">登録を全部消す</button></div>
+  <p class="empty" style="margin:4px 0">図の下側が、カメラに近い側です。</p>
+  <div id="warn"></div>
+  <div class="cwrap" id="cw"><svg id="court" viewBox="-1 -1 8.1 15.4" role="img" aria-label="コート図"></svg></div>
+ </div>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const v=$('#v'),ov=$('#ov'),ctx=ov.getContext('2d');
+const XS=[['左ダブルスサイド',0],['左シングルスサイド',0.46],['センター',3.05],['右シングルスサイド',5.64],['右ダブルスサイド',6.1]];
+const YS=[['奥バックライン',0],['奥ロングサービスライン',0.76],['奥ショートサービスライン',4.72],['ネット',6.7],['手前ショートサービスライン',8.68],['手前ロングサービスライン',12.64],['手前バックライン',13.4]];
+const LM=[];YS.forEach(([yn,Y])=>XS.forEach(([xn,X])=>{if(X===3.05&&Y===6.7)return;LM.push({n:yn+' × '+xn+'ライン',X,Y})}));
+const VB={full:'-1 -1 8.1 15.4',near:'-1 5.7 8.1 8.7',far:'-1 -1 8.1 8.7'};
+const vis=l=>S.half==='full'||(S.half==='near'?l.Y>=6.7:l.Y<=6.7);
+let key=null,S={half:'full',pts:[],recs:[]},H=null,tg=null,userEdit=false,err=null;
+const fmt=t=>{const m=Math.floor(t/60),s=(t-m*60).toFixed(1);return m+':'+(s<10?'0':'')+s};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function load(){S={half:'full',pts:[],recs:[]};tg=null;try{const s=localStorage.getItem(key);if(s){const o=JSON.parse(s);S.recs=o.recs||[];if(o.half)S.half=o.half;
+ if(Array.isArray(o.pts))S.pts=o.pts;else if(o.lm&&o.cal)S.pts=o.lm.map((id,i)=>o.cal[i]?{id,u:o.cal[i][0],w:o.cal[i][1]}:null).filter(Boolean)}}catch(e){}}
+function save(){try{localStorage.setItem(key,JSON.stringify(S))}catch(e){}}
+function solveH(P){
+ const M=Array.from({length:8},()=>Array(9).fill(0));
+ const add=(r,b)=>{for(let i=0;i<8;i++){for(let j=0;j<8;j++)M[i][j]+=r[i]*r[j];M[i][8]+=r[i]*b}};
+ P.forEach(({u,w,X,Y})=>{add([u,w,1,0,0,0,-u*X,-w*X],X);add([0,0,0,u,w,1,-u*Y,-w*Y],Y)});
+ for(let c=0;c<8;c++){let p=c;for(let r=c+1;r<8;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;
+  [M[c],M[p]]=[M[p],M[c]];if(Math.abs(M[c][c])<1e-9)return null;
+  for(let r=0;r<8;r++){if(r===c)continue;const f=M[r][c]/M[c][c];for(let k=c;k<9;k++)M[r][k]-=f*M[c][k]}}
+ return M.map((r,i)=>r[8]/r[i]);
+}
+function apply(h,u,w){const d=h[6]*u+h[7]*w+1;return[(h[0]*u+h[1]*w+h[2])/d,(h[3]*u+h[4]*w+h[5])/d]}
+function calc(){
+ H=null;err=null;if(S.pts.length<4)return;
+ const P=S.pts.map(p=>({u:p.u,w:p.w,X:LM[p.id].X,Y:LM[p.id].Y}));
+ const h=solveH(P);if(!h)return;
+ const e=P.map(p=>{const[x,y]=apply(h,p.u,p.w);return Math.hypot(x-p.X,y-p.Y)});
+ if(!e.every(isFinite)||Math.max(...e)>1.5)return;
+ H=h;err=e.reduce((a,b)=>a+b,0)/e.length;
+}
+function sizeOv(){ov.width=ov.clientWidth;ov.height=ov.clientHeight;drawOv()}
+function drawOv(){
+ ctx.clearRect(0,0,ov.width,ov.height);
+ ctx.fillStyle='#ffd23f';ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.font='bold 14px sans-serif';
+ S.pts.forEach((p,i)=>{const x=p.u*ov.width,y=p.w*ov.height;
+  ctx.beginPath();ctx.arc(x,y,6,0,7);ctx.fill();ctx.stroke();
+  ctx.strokeText(i+1,x+8,y-8);ctx.fillText(i+1,x+8,y-8)});
+}
+function drawCourt(){
+ const ed=!H||userEdit;
+ let s='<rect x="0" y="0" width="6.1" height="13.4" fill="var(--court)"/><g stroke="#fff" stroke-width="0.06" fill="none"><rect x="0" y="0" width="6.1" height="13.4"/><path d="M0.46 0V13.4M5.64 0V13.4M0 0.76H6.1M0 12.64H6.1M0 4.72H6.1M0 8.68H6.1M3.05 0V4.72M3.05 8.68V13.4"/></g><path d="M-0.3 6.7H6.4" stroke="#fff" stroke-width="0.14"/>';
+ if(!ed&&S.half!=='full')s+=`<rect x="-1" y="${S.half==='near'?-1:6.7}" width="8.1" height="7.7" fill="var(--panel)" fill-opacity="0.6" pointer-events="none"/>`;
+ S.recs.forEach((r,i)=>{const c=r.win==='me'?'var(--me)':r.win==='opp'?'var(--opp)':'#9aa7a0';
+  s+=`<circle data-r="${i}" cx="${r.x.toFixed(2)}" cy="${r.y.toFixed(2)}" r="0.45" fill="transparent"/><circle cx="${r.x.toFixed(2)}" cy="${r.y.toFixed(2)}" r="0.3" fill="${c}" stroke="#fff" stroke-width="0.05" pointer-events="none"/><text pointer-events="none" x="${r.x.toFixed(2)}" y="${(r.y+0.11).toFixed(2)}" font-size="0.34" fill="#fff" text-anchor="middle" font-weight="700">${i+1}</text>`});
+ if(ed)LM.forEach((l,id)=>{if(!vis(l))return;const k=S.pts.findIndex(p=>p.id===id),sel=tg===id;
+  s+=`<circle data-id="${id}" cx="${l.X}" cy="${l.Y}" r="${sel?0.28:0.2}" fill="#ffd23f" fill-opacity="${k>=0?1:0.3}" stroke="${sel?'#000':'#ffd23f'}" stroke-width="${sel?0.1:0.04}" style="cursor:pointer"/>`;
+  if(k>=0)s+=`<text x="${l.X}" y="${l.Y+0.08}" font-size="0.24" text-anchor="middle" font-weight="700" fill="#000" pointer-events="none">${k+1}</text>`});
+ $('#court').setAttribute('viewBox',VB[ed?S.half:'full']);$('#court').innerHTML=s;
+}
+function ui(){
+ calc();
+ const ed=!H||userEdit;
+ $('#cw').classList.toggle('zoom',ed);$('#court').style.touchAction=(H&&!userEdit)?'none':'auto';
+ $('#edit').hidden=!H;$('#edit').textContent=userEdit?'編集を終える':'コート登録を編集';
+ $('#half').value=S.half;
+ $('#warn').textContent=S.pts.length>=4&&!H?'4点以上を登録しましたが、点の位置が偏っているか、ずれが大きく計算できません。別の点を追加するか、打ち直してください。':(H&&S.pts.length>4?`登録${S.pts.length}点、平均ずれ約${(err*100).toFixed(0)}cm`:'');
+ $('#msg').textContent=!key?'動画を選んでください。':tg!==null?`動画上で「${LM[tg].n}」の位置をタップしてください。`:!H?`コート図の黄色い丸を1つ選んでください(登録${S.pts.length}点。4点以上が必要です)。`:userEdit?'追加または打ち直す丸を選んでください。':'動画上'+(S.half!=='full'?'(登録した側のみ)':'')+'、またはコート図をタップして落下位置を記録します。点はドラッグで微調整できます。';
+ const L=$('#list');
+ L.innerHTML=S.recs.length?'':'<li class="empty">まだ記録がありません。</li>';
+ S.recs.forEach((r,i)=>{const li=document.createElement('li');
+  li.innerHTML=`<span><button class="t" data-go="${i}">${i+1}. ${fmt(r.t)}</button></span><span class="w"><button data-w="me" data-i="${i}" class="me ${r.win==='me'?'on':''}">自分の得点</button> <button data-w="opp" data-i="${i}" class="opp ${r.win==='opp'?'on':''}">相手の得点</button> <button data-del="${i}">削除</button></span><input data-m="${i}" placeholder="メモ(例:クロスのドロップが決まった)" value="${esc(r.memo)}">`;
+  L.appendChild(li)});
+ drawCourt();drawOv();
+}
+$('#file').onchange=e=>{const f=e.target.files[0];if(!f)return;
+ key='bm:'+f.name+':'+f.size;load();userEdit=false;v.src=URL.createObjectURL(f);ui()};
+v.onloadedmetadata=()=>{$('#seek').max=v.duration;sizeOv()};
+v.ontimeupdate=()=>{$('#seek').value=v.currentTime;$('#time').textContent=fmt(v.currentTime)};
+v.onplay=()=>$('#play').textContent='一時停止';v.onpause=()=>$('#play').textContent='再生';
+addEventListener('resize',sizeOv);
+$('#play').onclick=()=>{if(!key)return;v.paused?v.play():v.pause()};
+$('#seek').oninput=e=>{v.currentTime=+e.target.value};
+$('#rate').onchange=e=>{v.playbackRate=+e.target.value};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{v.pause();v.currentTime=Math.max(0,v.currentTime+(+b.dataset.s))});
+$('#half').onchange=e=>{S.half=e.target.value;tg=null;if(key)save();ui()};
+$('#edit').onclick=()=>{userEdit=!userEdit;tg=null;ui()};
+$('#undo').onclick=()=>{if(!key)return;S.pts.pop();tg=null;save();ui()};
+$('#clr').onclick=()=>{if(!key)return;S.pts=[];tg=null;save();ui()};
+$('#court').addEventListener('click',e=>{const id=e.target.dataset&&e.target.dataset.id;if(id===undefined||!key)return;tg=tg===+id?null:+id;ui()});
+ov.addEventListener('pointerdown',e=>{
+ if(!key)return;
+ const r=ov.getBoundingClientRect(),u=(e.clientX-r.left)/r.width,w=(e.clientY-r.top)/r.height;
+ if(tg!==null){const k=S.pts.findIndex(p=>p.id===tg),pt={id:tg,u,w};if(k>=0)S.pts[k]=pt;else S.pts.push(pt);tg=null}
+ else if(H&&!userEdit){const[X,Y]=apply(H,u,w);if(!inRange(X,Y)){flash('登録した範囲の外です。コート図をタップして記録してください。');return}addRec(X,Y);return}
+ else return;
+ save();ui();
+});
+let ft,drag=null;const cv=$('#court');
+function flash(t){$('#warn').textContent=t;clearTimeout(ft);ft=setTimeout(ui,3500)}
+const inRange=(X,Y)=>isFinite(X)&&isFinite(Y)&&X>=-1&&X<=7.1&&Y>=-1&&Y<=14.4&&(S.half==='full'||(S.half==='near'?Y>=6.4:Y<=7));
+function addRec(X,Y){v.pause();S.recs.push({t:v.currentTime,x:X,y:Y,win:'',memo:''});S.recs.sort((a,b)=>a.t-b.t);save();ui()}
+function svgPt(e){const p=cv.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(cv.getScreenCTM().inverse())}
+cv.addEventListener('pointerdown',e=>{
+ if(!key||!H||userEdit)return;
+ const r=e.target.dataset&&e.target.dataset.r;
+ if(r!==undefined){drag=+r;cv.setPointerCapture(e.pointerId);return}
+ const p=svgPt(e);addRec(p.x,p.y);
+});
+cv.addEventListener('pointermove',e=>{if(drag===null)return;const p=svgPt(e),r=S.recs[drag];r.x=p.x;r.y=p.y;drawCourt()});
+const endDrag=()=>{if(drag===null)return;drag=null;save();ui()};
+cv.addEventListener('pointerup',endDrag);cv.addEventListener('pointercancel',endDrag);
+$('#list').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.go!==undefined){v.pause();v.currentTime=S.recs[+d.go].t}
+ else if(d.w){const r=S.recs[+d.i];r.win=r.win===d.w?'':d.w;save();ui()}
+ else if(d.del!==undefined){S.recs.splice(+d.del,1);save();ui()}
+});
+$('#list').addEventListener('input',e=>{const i=e.target.dataset.m;if(i===undefined)return;S.recs[+i].memo=e.target.value;save()});
+$('#exp').onclick=()=>{
+ const q=s=>'"'+String(s).replace(/"/g,'""')+'"';
+ const rows=['番号,時間(秒),コートX(m),コートY(m),得点者,メモ'].concat(S.recs.map((r,i)=>[i+1,r.t.toFixed(2),r.x.toFixed(2),r.y.toFixed(2),r.win==='me'?'自分':r.win==='opp'?'相手':'',q(r.memo)].join(',')));
+ const t=$('#csv');t.value=rows.join('\n');t.hidden=false;t.focus();t.select();
+};
+ui();
+</script>
+</body>
+</html>
